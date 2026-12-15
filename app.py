@@ -8,14 +8,16 @@ import streamlit as st
 
 from github_integration import fetch_pull_request
 from reviewer import (
+    LANGUAGES,
     PROVIDERS,
+    detect_language,
     review_with_ai,
     run_static_checks,
+    selected_static_checks,
     static_finding_counts,
 )
 
 MAX_REVIEW_CHARS = 100_000
-
 
 @st.cache_data(show_spinner=False)
 def cached_static_checks(
@@ -154,7 +156,7 @@ if __name__ == "__main__" and not st.runtime.exists():
 
 
 st.set_page_config(
-    page_title="PyReview AI",
+    page_title="AI code review assistant",
     page_icon="🧪",
     layout="wide",
 )
@@ -174,7 +176,7 @@ st.markdown(
 )
 
 st.markdown(
-    '<div class="eyebrow">PYTHON QUALITY WORKSPACE</div>',
+    '<div class="eyebrow">MULTI-LANGUAGE QUALITY WORKSPACE</div>',
     unsafe_allow_html=True,
 )
 st.title("AI Code Review Assistant")
@@ -189,6 +191,7 @@ st.write("")
 
 with st.sidebar:
     st.header("Review settings")
+    language = st.selectbox("Programming language", LANGUAGES)
     provider = st.selectbox("AI provider", list(PROVIDERS))
     model = st.selectbox("Model", PROVIDERS[provider]["models"])
     api_key = st.text_input(
@@ -205,11 +208,20 @@ with st.sidebar:
         ),
     )
     st.markdown("**Checks to run**")
-    run_flake8 = st.checkbox("Flake8", value=True)
-    run_pylint = st.checkbox("Pylint", value=True)
+    python_checks_enabled = language == "Python"
+    run_flake8 = st.checkbox(
+        "Flake8",
+        value=True,
+        disabled=not python_checks_enabled,
+    )
+    run_pylint = st.checkbox(
+        "Pylint",
+        value=True,
+        disabled=not python_checks_enabled,
+    )
     include_ai_review = st.checkbox("AI review", value=True)
     st.caption(
-        "AI review sends code or Python pull-request patches to the selected "
+        "AI review sends code or pull-request patches to the selected "
         "provider after you submit a review."
     )
 
@@ -247,14 +259,10 @@ if review_pull_request:
             except (RuntimeError, ValueError) as exc:
                 st.error(str(exc))
             else:
-                python_files = [
-                    item
-                    for item in pull_request["files"]
-                    if item["filename"].lower().endswith(".py")
-                ]
                 reviewable_files = [
-                    item for item in python_files if item["patch"]
+                    item for item in pull_request["files"] if item["patch"]
                 ]
+                changed_file_count = len(pull_request["files"])
                 ai_result = None
                 ai_error = None
                 ai_message = None
@@ -265,14 +273,14 @@ if review_pull_request:
                     )
                     if len(pr_diff) > MAX_REVIEW_CHARS:
                         ai_message = (
-                            "The Python changes are too large for one AI "
+                            "The code changes are too large for one AI "
                             "request. Review the patches above or use the "
                             "paste-code review for smaller sections."
                         )
                     elif not api_key.strip():
                         ai_message = (
                             "Enter your AI provider key in the sidebar to "
-                            "review Python changes."
+                            "review the code changes."
                         )
                     else:
                         with st.spinner(f"Reviewing with {provider}..."):
@@ -283,26 +291,24 @@ if review_pull_request:
                                     api_key,
                                     model,
                                     is_diff=True,
+                                    language=language,
                                 )
                             except (RuntimeError, ValueError) as exc:
                                 ai_error = str(exc)
                 elif not include_ai_review:
                     ai_message = "AI review is disabled in the sidebar."
-                elif not python_files:
-                    ai_message = (
-                        "This pull request has no changed Python files."
-                    )
                 elif not reviewable_files:
                     ai_message = (
                         "GitHub did not provide patches for the changed "
-                        "Python files, so they cannot be reviewed here."
+                        "files, so they cannot be reviewed here."
                     )
                 st.session_state["pr_review_result"] = {
                     "pull_request": pull_request,
                     "ai_result": ai_result,
                     "ai_error": ai_error,
                     "ai_message": ai_message,
-                    "python_file_count": len(python_files),
+                    "changed_file_count": changed_file_count,
+                    "language": review_language,
                 }
 
 if st.session_state.get("pr_review_result"):
@@ -351,7 +357,7 @@ if st.session_state.get("pr_review_result"):
 st.divider()
 left, right = st.columns([1.5, 1], gap="large")
 with left:
-    st.subheader("Your Python code")
+    st.subheader("Your code")
     source = st.text_area(
         "Paste code to review",
         height=390,
@@ -368,8 +374,8 @@ with right:
     st.subheader("Before you review")
     st.markdown(
         """
-        - Paste a Python snippet or module.
-        - Local static checks run without an API key.
+        - Paste a snippet or module in the selected language.
+        - Python static checks run locally without an API key.
         - Add a provider key to include AI feedback.
         - Avoid pasting secrets or sensitive source code.
         """
@@ -381,22 +387,31 @@ with right:
 
 if run_review:
     if not source.strip():
-        st.warning("Paste some Python code to start a review.")
+        st.warning("Paste some code to start a review.")
     elif len(source) > MAX_REVIEW_CHARS:
         st.error(
             f"Code must be {MAX_REVIEW_CHARS:,} characters or fewer."
         )
     else:
-        selected_checks = tuple(
-            check
-            for check, selected in (
-                ("flake8", run_flake8),
-                ("pylint", run_pylint),
-            )
-            if selected
+        review_language = (
+            detect_language(source)
+            if language == "Auto-detect"
+            else language
         )
-        with st.spinner("Running local checks..."):
-            static_results = cached_static_checks(source, selected_checks)
+        if review_language == "Python":
+            selected_checks = tuple(
+                check
+                for check, selected in (
+                    ("flake8", run_flake8),
+                    ("pylint", run_pylint),
+                )
+                if selected
+            )
+            with st.spinner("Running Python checks..."):
+                static_results = cached_static_checks(source, selected_checks)
+        else:
+            selected_checks = ()
+            static_results = None
         ai_result = None
         ai_error = None
         ai_message = None
@@ -412,6 +427,7 @@ if run_review:
                         provider,
                         api_key,
                         model,
+                        language=review_language,
                     )
                 except (RuntimeError, ValueError) as exc:
                     ai_error = str(exc)
@@ -424,13 +440,18 @@ if run_review:
             "ai_error": ai_error,
             "ai_message": ai_message,
             "checks": selected_checks,
+            "language": language,
         }
 
 if st.session_state.get("code_review_result"):
     code_result = st.session_state["code_review_result"]
+    reviewed_language = code_result["language"]
     static_results = code_result["static_results"]
     ai_result = code_result["ai_result"]
-    errors, warnings = static_finding_counts(static_results)
+    if static_results is None:
+        errors, warnings = 0, 0
+    else:
+        errors, warnings = static_finding_counts(static_results)
     ai_findings = len(ai_result["findings"]) if ai_result else 0
     st.divider()
     st.subheader("Review summary")
@@ -438,31 +459,37 @@ if st.session_state.get("code_review_result"):
         f"{errors} static errors · {warnings} static warnings · "
         f"{ai_findings} AI findings"
     )
-    st.subheader("Static analysis")
-    syntax_error = static_results["syntax_error"]
-    if syntax_error:
-        line = syntax_error["line"]
-        location = f" on line {line}" if line else ""
-        st.error(
-            f"Syntax error{location}: {syntax_error['message']}"
-        )
-    else:
-        st.success("Python syntax is valid.")
-    for tool in ("flake8", "pylint"):
-        result = static_results[tool]
-        if result is None:
-            continue
-        with st.expander(tool.title(), expanded=True):
-            if result["available"]:
-                if result["exit_code"] == 0:
-                    st.success(result["output"])
+    if static_results is not None:
+        st.subheader("Static analysis")
+        syntax_error = static_results["syntax_error"]
+        if syntax_error:
+            line = syntax_error["line"]
+            location = f" on line {line}" if line else ""
+            st.error(
+                f"Syntax error{location}: {syntax_error['message']}"
+            )
+        else:
+            st.success("Python syntax is valid.")
+        for tool in ("flake8", "pylint"):
+            result = static_results[tool]
+            if result is None:
+                continue
+            with st.expander(tool.title(), expanded=True):
+                if result["available"]:
+                    if result["exit_code"] == 0:
+                        st.success(result["output"])
+                    else:
+                        st.code(result["output"], language="text")
                 else:
-                    st.code(result["output"], language="text")
-            else:
-                st.warning(
-                    f"{result['output']} "
-                    "Install dependencies from requirements.txt."
-                )
+                    st.warning(
+                        f"{result['output']} "
+                        "Install dependencies from requirements.txt."
+                    )
+    else:
+        st.info(
+            "Built-in static checks are currently available for Python only; "
+            "AI review can analyze the selected language."
+        )
     if code_result["ai_message"]:
         st.info(code_result["ai_message"])
     if code_result["ai_error"]:
@@ -471,7 +498,7 @@ if st.session_state.get("code_review_result"):
         st.subheader("AI review")
         render_findings(ai_result)
     report = review_markdown(
-        "Python code review",
+        f"{reviewed_language} code review",
         static_results,
         ai_result,
     )

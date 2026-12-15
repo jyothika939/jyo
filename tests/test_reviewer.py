@@ -7,13 +7,26 @@ from reviewer import (
     _post_json,
     _parse_review,
     _review_prompt,
+    detect_language,
     review_with_ai,
     run_static_checks,
+    selected_static_checks,
     static_finding_counts,
 )
 
 
 class StaticChecksTests(unittest.TestCase):
+    def test_python_runs_both_builtin_checks(self):
+        self.assertEqual(
+            selected_static_checks("Python"),
+            ("flake8", "pylint"),
+        )
+
+    def test_non_python_and_auto_detect_skip_builtin_checks(self):
+        for language in ("JavaScript", "Java", "C++", "Auto-detect"):
+            with self.subTest(language=language):
+                self.assertEqual(selected_static_checks(language), ())
+
     def test_reports_python_syntax_error(self):
         result = run_static_checks("def broken(:\n    pass\n")
         self.assertIsNotNone(result["syntax_error"])
@@ -64,6 +77,40 @@ class StaticChecksTests(unittest.TestCase):
             (2, 2),
         )
 
+    def test_counts_flake8_and_pylint_findings_separately(self):
+        results = {
+            "syntax_error": None,
+            "flake8": {
+                "available": True,
+                "output": (
+                    "review.py:1:1: F401 unused import\n"
+                    "review.py:2:1: E999 syntax error"
+                ),
+            },
+            "pylint": {
+                "available": True,
+                "output": (
+                    "review.py:3:0: C0114 missing docstring\n"
+                    "review.py:4:0: W0611 unused import"
+                ),
+            },
+        }
+        self.assertEqual(static_finding_counts(results), (2, 2))
+
+
+class LanguageDetectionTests(unittest.TestCase):
+    def test_auto_detects_clear_language_samples(self):
+        samples = (
+            ("def add(a, b):\n    return a + b\n", "Python"),
+            ("const items = [1, 2, 3];\nconsole.log(items);", "JavaScript"),
+            ("interface User { name: string; }\n", "TypeScript"),
+            ("public class Main {\n    public static void main(String[] args) {}\n}", "Java"),
+            ("package main\nimport \"fmt\"\nfunc main() { fmt.Println(\"ok\") }", "Go"),
+        )
+        for code, expected in samples:
+            with self.subTest(expected=expected):
+                self.assertEqual(detect_language(code), expected)
+
 
 class ParseReviewTests(unittest.TestCase):
     def test_normalizes_findings_and_rejects_invalid_severity(self):
@@ -103,6 +150,14 @@ class ParseReviewTests(unittest.TestCase):
     def test_code_fence_does_not_close_on_pasted_backticks(self):
         prompt = _review_prompt('value = """```python"""')
         self.assertIn("````python", prompt)
+
+    def test_prompt_uses_selected_language_and_fence(self):
+        prompt = _review_prompt(
+            "const total = items.reduce((sum, item) => sum + item, 0);",
+            language="JavaScript",
+        )
+        self.assertIn("Review the JavaScript source", prompt)
+        self.assertIn("javascript", prompt)
 
 
 class ProviderRequestTests(unittest.TestCase):
