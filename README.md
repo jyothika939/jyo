@@ -12,23 +12,42 @@ and optional AI feedback from OpenAI or Gemini.
 - Summarizes findings and keeps review results visible when settings change.
 - Provides a Markdown report that can be copied from its code block.
 - Shows finding severity, explanation, suggested change, and line number when available.
+- Saves code reviews to SQLite and provides history, review details, and analytics.
+- Includes an About page describing the project, workflow, technology, and safety model.
 
 ## Run locally
 
-Python 3.10 or newer is required.
+Python 3.10 or newer is required. Clone the repository, create and activate a
+virtual environment, install the dependencies, and start Streamlit:
 
 ```powershell
-python -m venv .venv
+git clone https://github.com/jyothika939/jyo.git
+cd jyo
+py -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Paste Python code in the app, choose Flake8, Pylint, and/or AI review, then click
+On macOS or Linux, use the platform's Python 3 command and activation script:
+
+```sh
+git clone https://github.com/jyothika939/jyo.git
+cd jyo
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+streamlit run app.py
+```
+
+If `python3` is not available on your system, use `python` only if it points
+to Python 3.10 or newer.
+
+Paste code in the app, choose Flake8, Pylint, and/or AI review, then click
 **Review code**. Syntax checking always runs. AI review requires you to enter your
-own provider key in the sidebar; server environment keys are not prefilled or used.
-The app does not save keys in project files. Code is sent to the selected provider
-only when AI review is enabled and submitted.
+own provider API key in the sidebar; the app does not read or prefill server
+environment keys. It does not save keys in project files. Code is sent to the
+selected provider only when AI review is enabled and submitted.
 
 Paste a GitHub pull request URL into **Review a GitHub pull request** to fetch and
 display its changed files. Public pull requests do not need a GitHub token. For
@@ -48,3 +67,21 @@ code you are not permitted to share. Review AI suggestions before applying them.
 ```powershell
 python -m unittest discover -s tests -v
 ```
+
+## Project report
+
+See the [project report](PyReview_AI_Project_Report.pdf) and its
+[editable HTML source](PyReview_AI_Project_Report.html).
+
+## Deploy to Streamlit Community Cloud
+
+1. Push this repository to GitHub.
+2. Sign in at [Streamlit Community Cloud](https://share.streamlit.io/).
+3. Choose **Create app**, select `jyothika939/jyo`, the `main` branch, and
+   `app.py` as the entry point.
+4. Deploy the app. No provider API key is required to start; users enter their
+   own key in the app when requesting AI feedback.
+
+The app stores review history in a local SQLite file. Community Cloud's local
+filesystem is not durable storage, so history may be lost after a restart or
+redeployment. Use a persistent external database for long-term cloud history.

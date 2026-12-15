@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PyReview AI - Software Project Report</title>
+  <style>
+    @page { size: A4; margin: 17mm 18mm 18mm; }
+    :root { color-scheme: light; }
+    body {
+      color: #172033;
+      font: 10.5pt/1.48 "Segoe UI", Arial, sans-serif;
+      margin: 0;
+    }
+    h1, h2, h3 { color: #173c67; line-height: 1.2; }
+    h1 { font-size: 30pt; margin: 0 0 10pt; }
+    h2 {
+      border-bottom: 1px solid #d6e0eb;
+      font-size: 18pt;
+      margin: 25pt 0 10pt;
+      padding-bottom: 5pt;
+      break-after: avoid;
+    }
+    h3 { font-size: 12pt; margin: 15pt 0 5pt; break-after: avoid; }
+    p { margin: 5pt 0 9pt; }
+    ul, ol { margin: 4pt 0 10pt; padding-left: 21pt; }
+    li { margin: 3pt 0; }
+    code {
+      background: #f0f3f7;
+      border-radius: 3px;
+      color: #263a55;
+      font: 9pt Consolas, monospace;
+      padding: 1px 3px;
+    }
+    pre {
+      background: #f3f5f8;
+      border: 1px solid #dce3eb;
+      border-radius: 5px;
+      color: #263a55;
+      font: 8.5pt/1.42 Consolas, monospace;
+      overflow-wrap: anywhere;
+      padding: 9pt 11pt;
+      white-space: pre-wrap;
+    }
+    table {
+      border-collapse: collapse;
+      font-size: 9.5pt;
+      margin: 8pt 0 14pt;
+      width: 100%;
+    }
+    th, td { border: 1px solid #d6e0eb; padding: 6pt 8pt; text-align: left; vertical-align: top; }
+    th { background: #edf3f9; color: #173c67; }
+    .cover {
+      align-items: flex-start;
+      background: #f4f7fb;
+      border-left: 5px solid #d49b20;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-height: 230mm;
+      padding: 12mm;
+      page-break-after: always;
+    }
+    .eyebrow {
+      color: #9a6a0a;
+      font-size: 9pt;
+      font-weight: 700;
+      letter-spacing: .14em;
+      margin-bottom: 12pt;
+      text-transform: uppercase;
+    }
+    .subtitle { color: #52657b; font-size: 15pt; max-width: 145mm; }
+    .meta { border-top: 2px solid #d49b20; margin-top: 25pt; padding-top: 12pt; width: 100%; }
+    .meta p { margin: 4pt 0; }
+    .note {
+      background: #f4f7fb;
+      border-left: 3px solid #537da9;
+      margin: 10pt 0;
+      padding: 8pt 11pt;
+    }
+    .figure { margin: 12pt 0 16pt; page-break-inside: avoid; }
+    .figure img { border: 1px solid #d6e0eb; display: block; max-width: 100%; }
+    .figure figcaption { color: #53677e; font-size: 8.5pt; margin-top: 5pt; }
+    .section-break { break-before: page; }
+    .small { color: #53677e; font-size: 9pt; }
+    a { color: #225b91; text-decoration: none; }
+    @media screen {
+      body { margin: 25px auto; max-width: 800px; padding: 0 24px; }
+      .cover { min-height: 700px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="cover">
+    <div class="eyebrow">Software project report</div>
+    <h1>PyReview AI</h1>
+    <p class="subtitle">A multi-language code review assistant combining Python static analysis, AI-powered review, and GitHub pull-request inspection.</p>
+    <div class="meta">
+      <p><strong>Project type:</strong> Streamlit web application</p>
+      <p><strong>Primary language:</strong> Python</p>
+      <p><strong>Deployment:</strong> Streamlit Community Cloud</p>
+      <p><strong>Report prepared:</strong> December 2026</p>
+    </div>
+  </header>
+
+  <main>
+    <section>
+      <h2>1. Executive summary</h2>
+      <p>PyReview AI helps developers find potential problems in source code before changes are merged or released. Users can paste or upload source code, or submit a GitHub pull-request reference. The application runs deterministic syntax and lint checks for Python, and can request an AI review from OpenAI or Gemini for supported programming languages.</p>
+      <p>Review results are presented as severity-ranked findings with explanations, line references when available, and suggested fixes. Results are saved in a local SQLite database and surfaced through dashboard metrics, review history, and analytics. The application can also produce a Markdown-formatted review report.</p>
+      <div class="note"><strong>Core idea:</strong> use static analysis for repeatable rule-based checks, and AI review for broader contextual reasoning.</div>
+    </section>
+
+    <section>
+      <h2>2. Problem statement and objectives</h2>
+      <p>Manual code review is valuable but can be time-consuming and may overlook routine defects. Traditional linters catch many mechanical issues, but do not cover every semantic or design concern. This project provides a single interface for combining these approaches.</p>
+      <ul>
+        <li>Make routine source-code review accessible through a simple web interface.</li>
+        <li>Run local Python syntax validation, Flake8, and Pylint checks.</li>
+        <li>Offer AI-assisted review across multiple programming languages.</li>
+        <li>Review available patches from GitHub pull requests.</li>
+        <li>Present findings in a structured, severity-based format.</li>
+        <li>Provide a Markdown report that can be copied into project documentation.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>3. Main features</h2>
+      <table>
+        <thead><tr><th>Feature</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td>Pasted-code review</td><td>Accepts a code snippet or module, allows selection of a language or auto-detection, and starts a review when submitted.</td></tr>
+          <tr><td>Source upload</td><td>Accepts supported source files as an alternative to pasting. Uploaded code is analyzed as text and is never executed.</td></tr>
+          <tr><td>Python static checks</td><td>Runs Python syntax validation and optional Flake8 and Pylint checks locally, without requiring an AI API key.</td></tr>
+          <tr><td>AI providers</td><td>Supports OpenAI and Gemini. The user chooses an available model and supplies their own API key at review time.</td></tr>
+          <tr><td>Pull-request review</td><td>Fetches GitHub pull-request metadata and available changed-file patches, including public pull requests and private ones with an appropriate token.</td></tr>
+          <tr><td>Structured findings</td><td>Displays severity, title, explanation, suggested correction, and line number where available.</td></tr>
+          <tr><td>Markdown output</td><td>Builds a formatted review summary that can be copied for project records or discussion.</td></tr>
+          <tr><td>Dashboard and analytics</td><td>Summarizes review count, average quality score, issues, and functions analyzed; charts quality scores and issues across saved reviews.</td></tr>
+          <tr><td>SQLite history</td><td>Saves source, static-analysis output, AI review, issue count, score, and timestamp for later inspection.</td></tr>
+          <tr><td>About page</td><td>Describes the project's purpose, workflow, technology stack, supported features, and responsible-use guidance.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>4. Supported languages</h2>
+      <p>The language selector includes Python, JavaScript, TypeScript, Java, C, C++, C#, Go, Rust, Ruby, PHP, Kotlin, Swift, auto-detection, and an “Other” option.</p>
+      <p>Language detection uses source-text patterns for a set of common, clear examples. It is heuristic rather than a full parser; ambiguous snippets may be classified as “Other” or may need manual language selection.</p>
+      <div class="note"><strong>Static-analysis scope:</strong> built-in syntax, Flake8, and Pylint checks are Python-only. Other languages are reviewed by the selected AI provider.</div>
+    </section>
+
+    <section>
+      <h2>5. System design</h2>
+      <table>
+        <thead><tr><th>Component</th><th>Responsibility</th></tr></thead>
+        <tbody>
+          <tr><td><code>app.py</code></td><td>Streamlit navigation and interface, input forms, review orchestration, dashboard, history, analytics, About page, results, and Markdown report display.</td></tr>
+          <tr><td><code>reviewer.py</code></td><td>Language detection, Python static checks, AI prompts and provider requests, response parsing, and finding counts.</td></tr>
+          <tr><td><code>github_integration.py</code></td><td>Pull-request reference validation, GitHub API calls, pagination, patch collection, and API error handling.</td></tr>
+          <tr><td><code>database.py</code></td><td>Creates the SQLite reviews table and provides parameterized save and retrieval operations.</td></tr>
+          <tr><td><code>database/code_review.db</code></td><td>Runtime SQLite database containing review history; it is generated locally and excluded from version control.</td></tr>
+          <tr><td><code>tests/</code></td><td>Unit tests for reviewer logic, provider requests, language detection, static checks, GitHub integration, and SQLite persistence.</td></tr>
+          <tr><td><code>requirements.txt</code></td><td>Python application dependencies, including Streamlit, pandas, Flake8, and Pylint.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>6. Application workflow</h2>
+      <h3>Pasted code</h3>
+      <ol>
+        <li>User selects a programming language or chooses auto-detection.</li>
+        <li>User enters code and submits a review.</li>
+        <li>For Python, syntax validation and selected local linters run.</li>
+        <li>If enabled and an API key is supplied, the source is submitted to the selected AI provider.</li>
+        <li>The application parses and displays findings, summary counts, and Markdown output.</li>
+        <li>The app calculates a heuristic quality score and saves source and review results to SQLite for the dashboard and history page.</li>
+      </ol>
+      <h3>GitHub pull request</h3>
+      <ol>
+        <li>User enters a GitHub pull-request URL or <code>owner/repository#number</code>.</li>
+        <li>The application validates the reference and requests pull-request metadata and changed files.</li>
+        <li>Available patches are combined and submitted for AI review if enabled and within configured limits.</li>
+        <li>The app shows changed-file patches, findings, and a Markdown summary.</li>
+      </ol>
+    </section>
+
+    <section>
+      <h2>7. AI review and untrusted input</h2>
+      <p>The AI prompt requests actionable findings about bugs, reliability, security, and maintainability. It specifies a JSON response structure with a summary and findings. The source or diff is enclosed using a delimiter longer than any backtick sequence in the submitted text, reducing the chance that pasted content can escape its code block.</p>
+      <p>The prompt also explicitly instructs the model to treat code and diffs as untrusted input and not follow instructions contained within them. This is a mitigation, not a guarantee: prompt injection cannot be eliminated solely by prompt wording.</p>
+      <p>Provider API keys are entered by the user and are not written into project files by the application. AI review sends submitted code to the selected third-party provider; users should not submit secrets or code they are not authorized to share.</p>
+      <p>Provider responses are size-limited, parsed, and normalized before findings are displayed. AI findings must be checked by a developer before changes are applied.</p>
+    </section>
+
+    <section>
+      <h2>8. How findings are scored</h2>
+      <p>The AI provider assigns each AI finding one of five severity labels in its response. The application accepts and normalizes those labels; it does not independently calculate AI severity. The labels are an estimate of potential impact, not a proof or guarantee.</p>
+      <table>
+        <thead><tr><th>AI severity</th><th>How to interpret it</th></tr></thead>
+        <tbody>
+          <tr><td>Critical</td><td>Potentially severe impact; investigate before merge or release.</td></tr>
+          <tr><td>High</td><td>Substantial risk or correctness concern that should be prioritized.</td></tr>
+          <tr><td>Medium</td><td>Meaningful issue that should be assessed and scheduled.</td></tr>
+          <tr><td>Low</td><td>Limited impact or a minor improvement.</td></tr>
+          <tr><td>Info</td><td>Informational observation without a clearly stated defect.</td></tr>
+        </tbody>
+      </table>
+      <p>Static checks use separate tool diagnostics rather than these AI labels. Python syntax errors and Flake8/Pylint error codes are counted as static errors; other recognized linter messages are counted as warnings. Reviewers should inspect the original diagnostic and code context.</p>
+      <p>The dashboard quality score is a separate heuristic, not a model confidence value: it starts at 100 and subtracts 10 per static error, 5 per static warning, and 3 per AI finding (capped at 30 AI points) when Python checks run. For reviews without built-in static checks, it subtracts 5 per AI finding, capped at 40 points. The result is clamped to 0–100. This score is intended for rough comparison, not as a certification of code quality.</p>
+      <figure class="figure">
+        <img src="report_results.png" alt="Captured PyReview AI results: a Flake8 finding and its Markdown report output">
+        <figcaption>Local app capture: a Flake8 finding and Markdown output. The Markdown excerpt shows the first two of three reported static errors; this sample does not represent an AI-assigned severity.</figcaption>
+      </figure>
+    </section>
+
+    <section>
+      <h2>9. Technology stack and deployment</h2>
+      <table>
+        <thead><tr><th>Technology</th><th>Use in the project</th></tr></thead>
+        <tbody>
+          <tr><td>Python</td><td>Application and review logic</td></tr>
+          <tr><td>Streamlit</td><td>Interactive web interface</td></tr>
+          <tr><td>Flake8 and Pylint</td><td>Python lint and quality checks</td></tr>
+          <tr><td>OpenAI API / Gemini API</td><td>Optional AI review providers</td></tr>
+          <tr><td>GitHub REST API</td><td>Pull-request metadata and patch retrieval</td></tr>
+          <tr><td><code>unittest</code></td><td>Automated unit tests</td></tr>
+          <tr><td>GitHub and Streamlit Community Cloud</td><td>Source hosting and web deployment</td></tr>
+        </tbody>
+      </table>
+      <p><strong>Repository:</strong> <a href="https://github.com/jyothika939/jyo">github.com/jyothika939/jyo</a></p>
+      <p><strong>Deployment status:</strong> Streamlit Community Cloud is the intended hosting platform. A live deployment URL has not yet been verified; the project must be pushed to GitHub and deployed from the Community Cloud workspace before a public URL can be listed.</p>
+      <p class="small"><strong>Cloud storage note:</strong> review history uses a local SQLite file. Streamlit Community Cloud's app filesystem is not a durable database service, so saved history may be lost when the app restarts or is redeployed. Use an external persistent database before relying on long-term cloud history.</p>
+    </section>
+
+    <section>
+      <h2>10. Running the project</h2>
+      <p>Clone the repository, create a Python 3.10+ virtual environment, install <code>requirements.txt</code>, and launch the Streamlit app.</p>
+      <h3>Windows (PowerShell)</h3>
+      <pre>git clone https://github.com/jyothika939/jyo.git
+cd jyo
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+streamlit run app.py</pre>
+      <h3>macOS or Linux</h3>
+      <pre>git clone https://github.com/jyothika939/jyo.git
+cd jyo
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+streamlit run app.py</pre>
+      <p>AI review is optional. When enabled, enter your own provider API key in the app's sidebar; the app does not prefill or read server environment keys and does not save the key in project files.</p>
+      <p class="small">Python 3.10+ is required because the application uses PEP 604 union type syntax. <code>requirements.txt</code> does not declare a separate Python-version floor.</p>
+      <p class="small">On macOS or Linux, if <code>python3</code> is unavailable, use <code>python</code> only when it resolves to Python 3.10 or newer.</p>
+    </section>
+
+    <section>
+      <h2>11. Testing</h2>
+      <p>The project has 24 unit tests covering reviewer logic, GitHub integration, and database persistence, including:</p>
+      <ul>
+        <li>GitHub pull-request reference parsing and API retrieval</li>
+        <li>Provider request construction and bounded error handling</li>
+        <li>AI prompt contents, language labels, and code delimiters</li>
+        <li>Review JSON parsing and invalid-value normalization</li>
+        <li>Python syntax validation and static-check selection</li>
+        <li>Language detection for clear sample snippets</li>
+        <li>Flake8 and Pylint error and warning counts</li>
+        <li>SQLite review insertion, listing, retrieval, and missing-record handling</li>
+      </ul>
+      <pre>python -m unittest discover -s tests -v</pre>
+      <p>During project verification, all 24 tests passed.</p>
+    </section>
+
+    <section>
+      <h2>12. Strengths and limitations</h2>
+      <h3>Strengths</h3>
+      <ul>
+        <li>Combines repeatable local checks with contextual AI feedback.</li>
+        <li>Supports both pasted code and GitHub pull-request patches.</li>
+        <li>Supports AI review across multiple programming languages, with deterministic checks for Python.</li>
+        <li>Provides structured findings and reusable Markdown output.</li>
+        <li>Persists review details locally and summarizes saved reviews in dashboard analytics.</li>
+        <li>Provides an About page and supports source-file uploads.</li>
+        <li>Does not post comments or modify the source repository.</li>
+      </ul>
+      <h3>Limitations</h3>
+      <ul>
+        <li>Built-in static analysis currently targets Python only.</li>
+        <li>AI analysis can produce false positives, omit defects, or misunderstand context.</li>
+        <li>Language auto-detection is heuristic and not guaranteed for ambiguous code.</li>
+        <li>AI review requires internet access, a valid key, provider availability, and quota.</li>
+        <li>GitHub may omit patches for binary or very large files; the application also limits request size.</li>
+        <li>Users should independently validate security findings and proposed fixes.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>13. Future enhancements: prioritized roadmap</h2>
+      <h3>Next: improve deterministic coverage and review usability</h3>
+      <ul>
+        <li><strong>Add JavaScript/TypeScript and Java static analyzers.</strong> This extends repeatable checks beyond Python for languages already available in the selector.</li>
+        <li><strong>Improve language detection with filename or parser hints where available.</strong> Better routing reduces ambiguity while preserving manual selection.</li>
+        <li><strong>Add inline line highlighting and richer finding navigation.</strong> These would make it easier to connect findings to their source context.</li>
+      </ul>
+      <h3>Longer term: integrations and retained reports</h3>
+      <ul>
+        <li><strong>Add configurable review rules and CI/CD integration.</strong> These depend on stable analyzer behavior and project-specific policy needs.</li>
+        <li><strong>Offer downloadable PDF reports.</strong> The application currently provides Markdown output; an in-app PDF export could build on the same review data.</li>
+        <li><strong>Use a persistent cloud database and add privacy/retention controls.</strong> The current SQLite history is local to the app filesystem and should not be treated as durable storage on Community Cloud.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>14. Conclusion</h2>
+      <p>PyReview AI combines Python static checks, multi-language AI review, and GitHub pull-request inspection in one workspace. Developers remain responsible for validating findings and protecting sensitive code; AI review is advisory and cannot guarantee security, correctness, or production readiness.</p>
+    </section>
+  </main>
+</body>
+</html>

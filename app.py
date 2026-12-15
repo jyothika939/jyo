@@ -1,11 +1,20 @@
 import hashlib
+import ast
+import json
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import streamlit as st
 
+from database import (
+    get_review,
+    get_reviews,
+    initialize_database,
+    save_review,
+)
 from github_integration import fetch_pull_request
 from reviewer import (
     LANGUAGES,
@@ -140,6 +149,52 @@ def render_markdown_copy(markdown: str) -> None:
         st.code(markdown, language="markdown")
 
 
+def calculate_quality_score(
+    static_results: dict[str, Any] | None,
+    ai_findings: int,
+) -> int:
+    if static_results is None:
+        score = 100 - min(ai_findings * 5, 40)
+    else:
+        errors, warnings = static_finding_counts(static_results)
+        score = 100 - (errors * 10) - (warnings * 5) - min(ai_findings * 3, 30)
+    return max(0, min(100, score))
+
+
+def static_analysis_text(static_results: dict[str, Any] | None) -> str:
+    if static_results is None:
+        return "Built-in static checks are not available for this language."
+    lines: list[str] = []
+    syntax_error = static_results["syntax_error"]
+    lines.append(
+        "Python syntax is valid."
+        if syntax_error is None
+        else f"Syntax error on line {syntax_error['line']}: "
+        f"{syntax_error['message']}"
+    )
+    for tool in ("flake8", "pylint"):
+        result = static_results.get(tool)
+        if result is not None:
+            lines.extend(["", f"{tool.title()}:", str(result["output"])])
+    return "\n".join(lines)
+
+
+def count_source_symbols(source: str) -> tuple[int, int]:
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return 0, 0
+    functions = sum(
+        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        for node in ast.walk(tree)
+    )
+    classes = sum(
+        isinstance(node, ast.ClassDef)
+        for node in ast.walk(tree)
+    )
+    return int(functions), int(classes)
+
+
 if __name__ == "__main__" and not st.runtime.exists():
     raise SystemExit(
         subprocess.call(
@@ -155,11 +210,89 @@ if __name__ == "__main__" and not st.runtime.exists():
     )
 
 
+initialize_database()
+
 st.set_page_config(
     page_title="AI code review assistant",
     page_icon="🧪",
     layout="wide",
 )
+
+with st.sidebar:
+    st.header("Navigation")
+    page = st.radio(
+        "Open page",
+        ("Review workspace", "About"),
+        index=0,
+        key="navigation_page",
+    )
+
+if page == "About":
+    st.title("About PyReview AI")
+    st.write(
+        "PyReview AI is a source-code review assistant that combines "
+        "local static analysis with optional AI-generated findings."
+    )
+
+    purpose_col, safety_col = st.columns(2)
+    with purpose_col:
+        with st.container(border=True):
+            st.subheader("Project purpose")
+            st.write(
+                "Help developers identify syntax errors, lint issues, bugs, "
+                "security risks, and maintainability concerns before code "
+                "is merged or deployed."
+            )
+    with safety_col:
+        with st.container(border=True):
+            st.subheader("Safe by design")
+            st.write(
+                "Uploaded and pasted source code is analyzed without executing "
+                "it. API keys remain in the browser session and are not saved "
+                "to project files."
+            )
+
+    st.subheader("How it works")
+    step_cols = st.columns(4)
+    steps = (
+        ("1", "Submit code", "Paste source or upload a supported file."),
+        ("2", "Run checks", "Validate Python syntax and run Flake8/Pylint."),
+        ("3", "Ask AI", "Optionally request findings from OpenAI or Gemini."),
+        ("4", "Save results", "Store the review and quality score in SQLite."),
+    )
+    for column, (number, title, description) in zip(step_cols, steps):
+        with column:
+            with st.container(border=True, height="stretch"):
+                st.metric(title, number)
+                st.write(description)
+
+    st.subheader("Technology")
+    tech_cols = st.columns(4)
+    technologies = (
+        ("Python", "Application and analysis logic"),
+        ("Streamlit", "Interactive web interface"),
+        ("SQLite", "Local review history"),
+        ("Flake8 & Pylint", "Python static checks"),
+    )
+    for column, (name, description) in zip(tech_cols, technologies):
+        with column:
+            with st.container(border=True):
+                st.markdown(f"**{name}**")
+                st.caption(description)
+
+    st.subheader("Supported workflows")
+    st.markdown(
+        "- Paste or upload source code for direct review\n"
+        "- Review public or private GitHub pull-request patches\n"
+        "- Compare saved quality scores and issue counts\n"
+        "- Export review reports as Markdown"
+    )
+    st.info(
+        "AI suggestions are assistive and may be incomplete or incorrect. "
+        "Always verify findings before changing production code.",
+        title="Responsible use",
+    )
+    st.stop()
 
 st.markdown(
     """
@@ -188,6 +321,47 @@ st.markdown(
     unsafe_allow_html=True,
 )
 st.write("")
+
+reviews = get_reviews()
+if reviews:
+    review_df = pd.DataFrame(
+        reviews,
+        columns=[
+            "ID",
+            "Filename",
+            "Lines",
+            "Functions",
+            "Classes",
+            "Issues",
+            "Score",
+            "Date",
+        ],
+    )
+    dashboard_scores = review_df["Score"].astype(float)
+    dashboard_issue_count = int(review_df["Issues"].sum())
+    metric_columns = st.columns(4)
+    metric_columns[0].metric(
+        "Total reviews",
+        len(review_df),
+        border=True,
+    )
+    metric_columns[1].metric(
+        "Average score",
+        f"{dashboard_scores.mean():.1f}/100",
+        border=True,
+    )
+    metric_columns[2].metric(
+        "Issues found",
+        dashboard_issue_count,
+        border=True,
+    )
+    metric_columns[3].metric(
+        "Functions analyzed",
+        int(review_df["Functions"].sum()),
+        border=True,
+    )
+else:
+    st.caption("No saved reviews yet. Your first analysis will appear here.")
 
 with st.sidebar:
     st.header("Review settings")
@@ -308,7 +482,7 @@ if review_pull_request:
                     "ai_error": ai_error,
                     "ai_message": ai_message,
                     "changed_file_count": changed_file_count,
-                    "language": review_language,
+                    "language": language,
                 }
 
 if st.session_state.get("pr_review_result"):
@@ -358,12 +532,45 @@ st.divider()
 left, right = st.columns([1.5, 1], gap="large")
 with left:
     st.subheader("Your code")
+    uploaded_file = st.file_uploader(
+        "Upload source file",
+        type=[
+            "py",
+            "js",
+            "ts",
+            "java",
+            "c",
+            "cpp",
+            "cs",
+            "go",
+            "rs",
+            "rb",
+            "php",
+            "kt",
+            "swift",
+            "txt",
+        ],
+        help="The file is read locally and is never executed.",
+    )
     source = st.text_area(
         "Paste code to review",
         height=390,
         max_chars=MAX_REVIEW_CHARS,
         placeholder="def calculate_total(items):\n    return sum(items)\n",
         label_visibility="collapsed",
+    )
+    if uploaded_file is not None:
+        uploaded_source = uploaded_file.getvalue().decode(
+            "utf-8",
+            errors="replace",
+        )
+        if uploaded_source.strip():
+            source = uploaded_source
+            st.caption(f"Using uploaded file: {uploaded_file.name}")
+    filename = (
+        uploaded_file.name
+        if uploaded_file is not None
+        else "pasted_code.py"
     )
     run_review = st.button(
         "Review code",
@@ -434,6 +641,36 @@ if run_review:
         else:
             ai_message = "AI review is disabled in the sidebar."
 
+        ai_findings = len(ai_result["findings"]) if ai_result else 0
+        if static_results is None:
+            static_errors, static_warnings = 0, 0
+        else:
+            static_errors, static_warnings = static_finding_counts(
+                static_results
+            )
+        issue_count = static_errors + static_warnings + ai_findings
+        function_count, class_count = (
+            count_source_symbols(source)
+            if review_language == "Python"
+            else (0, 0)
+        )
+        quality_score = calculate_quality_score(
+            static_results,
+            ai_findings,
+        )
+        save_review(
+            filename,
+            source,
+            len(source.splitlines()),
+            function_count,
+            class_count,
+            issue_count,
+            quality_score,
+            static_analysis_text(static_results),
+            json.dumps(ai_result, ensure_ascii=False)
+            if ai_result is not None
+            else ai_message or "AI review was not run.",
+        )
         st.session_state["code_review_result"] = {
             "static_results": static_results,
             "ai_result": ai_result,
@@ -503,3 +740,104 @@ if st.session_state.get("code_review_result"):
         ai_result,
     )
     render_markdown_copy(report)
+
+st.divider()
+st.subheader("Review history")
+saved_reviews = get_reviews()
+if not saved_reviews:
+    st.info("No review history available.")
+else:
+    history_df = pd.DataFrame(
+        saved_reviews,
+        columns=[
+            "ID",
+            "Filename",
+            "Lines",
+            "Functions",
+            "Classes",
+            "Issues",
+            "Score",
+            "Date",
+        ],
+    )
+    st.dataframe(
+        history_df,
+        hide_index=True,
+        alt="Saved code review history",
+        height=260,
+    )
+    with st.expander("View a saved review"):
+        review_id = st.number_input(
+            "Review ID",
+            min_value=int(history_df["ID"].min()),
+            max_value=int(history_df["ID"].max()),
+            step=1,
+        )
+        saved_review = get_review(int(review_id))
+        if saved_review:
+            st.subheader(str(saved_review[1]))
+            st.metric("Quality score", f"{saved_review[7]:.1f}/100")
+            st.code(saved_review[2], language="python")
+            st.subheader("Static analysis")
+            st.text(saved_review[8] or "No static-analysis details.")
+            st.subheader("AI review")
+            try:
+                saved_ai_review = json.loads(saved_review[9])
+            except (json.JSONDecodeError, TypeError):
+                st.write(saved_review[9])
+            else:
+                render_findings(saved_ai_review)
+
+st.divider()
+st.subheader("Analytics")
+if not saved_reviews:
+    st.info("Complete an analysis to generate analytics.")
+else:
+    analytics_df = pd.DataFrame(
+        saved_reviews,
+        columns=[
+            "ID",
+            "Filename",
+            "Lines",
+            "Functions",
+            "Classes",
+            "Issues",
+            "Score",
+            "Date",
+        ],
+    )
+    analytics_df["Date"] = pd.to_datetime(
+        analytics_df["Date"],
+        utc=True,
+        errors="coerce",
+    )
+    analytics_df = analytics_df.sort_values("Date")
+    chart_col, issue_col = st.columns(2)
+    with chart_col:
+        st.markdown("**Quality score over time**")
+        st.echarts_chart(
+            {
+                "tooltip": {"trigger": "axis"},
+                "dataset": {"source": analytics_df[["Date", "Score"]]},
+                "xAxis": {"type": "time"},
+                "yAxis": {"type": "value", "min": 0, "max": 100},
+                "dataZoom": [{"type": "inside"}, {"type": "slider"}],
+                "series": [{"type": "line", "showSymbol": True}],
+            },
+            alt="Saved review quality scores over time",
+            height=320,
+        )
+    with issue_col:
+        st.markdown("**Issues found per review**")
+        issue_chart_df = analytics_df[["Filename", "Issues"]].copy()
+        st.echarts_chart(
+            {
+                "tooltip": {"trigger": "axis"},
+                "dataset": {"source": issue_chart_df},
+                "xAxis": {"type": "category"},
+                "yAxis": {"type": "value", "min": 0},
+                "series": [{"type": "bar", "encode": {"x": "Filename", "y": "Issues"}}],
+            },
+            alt="Issue counts for saved code reviews",
+            height=320,
+        )

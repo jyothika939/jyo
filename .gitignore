@@ -7,3 +7,4 @@ venv/
 .env.*
 *.pem
 *.key
+database/*.db
